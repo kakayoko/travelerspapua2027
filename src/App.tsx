@@ -49,6 +49,7 @@ import {
 } from './components/RajaAmpatShowcase';
 import { YouTubeSection } from './components/YouTubeSection';
 import { HomePageLinks } from './components/HomePageLinks';
+import { HomeTripHighlights } from './components/HomeTripHighlights';
 import { PageHeader } from './components/PageHeader';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ShareButton } from './components/ShareButton';
@@ -331,6 +332,15 @@ export default function App() {
                 homestaysCount={catalog.homestays.length}
                 divingCount={catalog.diving.length}
                 onNavigatePage={navigatePage}
+              />
+
+              <HomeTripHighlights
+                trips={catalog.trips}
+                language={language}
+                currency={currency}
+                onSelectTrip={(trip) => setDetailSelection({ category: 'trip', item: trip })}
+                onBookTrip={(tripId) => openBooking('trip', tripId)}
+                onViewAllTrips={() => navigatePage('trips')}
               />
 
               <RajaAmpatHighlights

@@ -1,11 +1,12 @@
 import { type FormEvent, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, X } from 'lucide-react';
+import { CheckCircle2, FileCheck2, X } from 'lucide-react';
 import type {
   Booking,
   CatalogData,
   Currency,
   ItemCategory,
   Language,
+  PaymentType,
 } from '../types';
 import { TRANSLATIONS } from '../data/translations';
 import {
@@ -17,6 +18,7 @@ import {
   getLocalizedValue,
   validateBookingInput,
 } from '../utils/booking';
+import { DocumentUploadField, type SelectedDocumentFile } from './DocumentUploadField';
 
 interface BookingModalProps {
   open: boolean;
@@ -51,6 +53,10 @@ export function BookingModal({
   const [nights, setNights] = useState(3);
   const [notes, setNotes] = useState('');
   const [promoApplied, setPromoApplied] = useState(applyPromo);
+  const [paymentType, setPaymentType] = useState<PaymentType>('dp');
+  const [paidAmountIdr, setPaidAmountIdr] = useState('');
+  const [idDoc, setIdDoc] = useState<SelectedDocumentFile | null>(null);
+  const [transferDoc, setTransferDoc] = useState<SelectedDocumentFile | null>(null);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState('');
@@ -86,6 +92,10 @@ export function BookingModal({
     setConfirmedBooking(null);
     setErrors({});
     setSubmitError('');
+    setIdDoc(null);
+    setTransferDoc(null);
+    setPaidAmountIdr('');
+    setPaymentType('dp');
 
     const defaultDate = new Date();
     defaultDate.setDate(defaultDate.getDate() + 14);
@@ -144,15 +154,33 @@ export function BookingModal({
 
     const todayIso = new Date().toISOString().slice(0, 10);
     const validation = validateBookingInput(
-      { guestName, email, phone, checkInDate, guests, nights, category },
+      {
+        guestName,
+        email,
+        phone,
+        nationality,
+        requireNationality: true,
+        checkInDate,
+        guests,
+        nights,
+        category,
+        hasIdDocument: Boolean(idDoc),
+        hasTransferProof: Boolean(transferDoc),
+        requireDocuments: true,
+      },
       todayIso
     );
     if (!validation.valid) {
       setErrors(validation.errors);
+      setSubmitError(
+        language === 'en'
+          ? 'Please complete all required fields including ID/Passport and transfer proof.'
+          : 'Lengkapi semua data wajib termasuk unggah KTP/Visa dan bukti transfer.'
+      );
       return;
     }
 
-    if (!activeItem) {
+    if (!activeItem || !idDoc || !transferDoc) {
       setSubmitError(t.booking.errors.submit_failed);
       return;
     }
@@ -160,6 +188,13 @@ export function BookingModal({
     setErrors({});
     setSubmitting(true);
     try {
+      const resolvedPaid =
+        paymentType === 'full'
+          ? estimate.totalIdr
+          : Number(paidAmountIdr) > 0
+            ? Math.round(Number(paidAmountIdr))
+            : Math.round(estimate.totalIdr * 0.3);
+
       const res = await fetch('/api/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -176,6 +211,12 @@ export function BookingModal({
           notes,
           language,
           applyPromo: promoApplied,
+          paymentType,
+          paidAmountIdr: resolvedPaid,
+          idDocumentDataUrl: idDoc.dataUrl,
+          idDocumentName: idDoc.name,
+          transferProofDataUrl: transferDoc.dataUrl,
+          transferProofName: transferDoc.name,
         }),
       });
       const data = (await res.json()) as Booking & { errors?: Record<string, string>; error?: string };
@@ -281,7 +322,37 @@ export function BookingModal({
                     {t.booking.statusPending}
                   </dd>
                 </div>
+                <div>
+                  <dt className="text-[11px] text-[#4a6572]">
+                    {language === 'en' ? 'Payment' : 'Pembayaran'}
+                  </dt>
+                  <dd className="mt-0.5 font-semibold text-[#062844]">
+                    {confirmedBooking.paymentType === 'dp' ? 'DP' : 'Pelunasan'} ·{' '}
+                    <span className="font-mono tabular-nums">
+                      {formatPrice(confirmedBooking.paidAmountIdr ?? confirmedBooking.totalIdr, currency)}
+                    </span>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] text-[#4a6572]">
+                    {language === 'en' ? 'Origin' : 'Asal Negara'}
+                  </dt>
+                  <dd className="mt-0.5 font-semibold text-[#062844]">
+                    {confirmedBooking.nationality || '-'}
+                  </dd>
+                </div>
               </dl>
+
+              <div className="mt-3 flex flex-wrap gap-2 border-t border-[#cde5da] pt-3 text-[11px] font-medium text-[#0f6b49]">
+                <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1">
+                  <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {language === 'en' ? 'ID / Visa received' : 'KTP/Visa diterima'}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1">
+                  <FileCheck2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {language === 'en' ? 'Transfer proof received' : 'Bukti transfer diterima'}
+                </span>
+              </div>
             </div>
 
             <div className="mt-4 flex justify-end">
@@ -423,7 +494,7 @@ export function BookingModal({
                   htmlFor="booking-nationality"
                   className="block text-[11px] font-semibold text-[#062844]"
                 >
-                  {t.booking.nationalityLabel}
+                  {t.booking.nationalityLabel} *
                 </label>
                 <input
                   id="booking-nationality"
@@ -433,6 +504,11 @@ export function BookingModal({
                   placeholder={t.booking.nationalityPlaceholder}
                   className="mt-1 w-full rounded-lg border border-[#c3d9d5] px-3 py-2 text-xs text-[#173142] focus:border-[#0a7e8c] focus:outline-none focus:ring-2 focus:ring-[#0a7e8c]/20 sm:text-sm"
                 />
+                {errors.nationality && (
+                  <p className="mt-1 text-[11px] text-red-700">
+                    {language === 'en' ? 'Origin country is required.' : 'Asal negara wajib diisi.'}
+                  </p>
+                )}
               </div>
 
               <div>
@@ -506,6 +582,90 @@ export function BookingModal({
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Payment Type: DP or Pelunasan */}
+            <div className="mt-3 rounded-xl border border-[#d4e5e2] bg-[#f7fbfa] p-3">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <span className="block text-[11px] font-semibold text-[#062844]">
+                    {language === 'en' ? 'Payment Type *' : 'Jenis Pembayaran *'}
+                  </span>
+                  <div className="mt-1 grid grid-cols-2 gap-1 rounded-lg bg-[#e4f0ee] p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentType('dp')}
+                      className={`rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
+                        paymentType === 'dp' ? 'bg-white text-[#062844] shadow-xs' : 'text-[#4a6572]'
+                      }`}
+                    >
+                      DP
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentType('full')}
+                      className={`rounded-md py-1.5 text-[11px] font-semibold transition-colors ${
+                        paymentType === 'full' ? 'bg-white text-[#062844] shadow-xs' : 'text-[#4a6572]'
+                      }`}
+                    >
+                      {language === 'en' ? 'Full Payment' : 'Pelunasan'}
+                    </button>
+                  </div>
+                </div>
+                {paymentType === 'dp' && (
+                  <div>
+                    <label
+                      htmlFor="booking-paid-amount"
+                      className="block text-[11px] font-semibold text-[#062844]"
+                    >
+                      {language === 'en' ? 'DP Amount (IDR)' : 'Nominal DP (IDR)'}
+                    </label>
+                    <input
+                      id="booking-paid-amount"
+                      type="number"
+                      min={0}
+                      value={paidAmountIdr}
+                      onChange={(e) => setPaidAmountIdr(e.target.value)}
+                      placeholder={`30%: ${formatIdr(Math.round(estimate.totalIdr * 0.3))}`}
+                      className="mt-1 w-full rounded-lg border border-[#c3d9d5] bg-white px-2.5 py-1.5 font-mono text-xs text-[#173142] tabular-nums focus:border-[#0a7e8c] focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Mandatory Document Uploads: KTP/Visa & Transfer Proof */}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <DocumentUploadField
+                id="booking-id-doc"
+                label={language === 'en' ? 'Upload ID / Visa / Passport' : 'Upload KTP / Visa'}
+                hint={language === 'en' ? 'PNG/JPG/WebP/PDF · max 5 MB' : 'PNG/JPG/WebP/PDF · maks. 5 MB'}
+                required
+                value={idDoc}
+                error={
+                  errors.idDocument
+                    ? language === 'en'
+                      ? 'ID / Visa document is required.'
+                      : 'KTP / Visa wajib diunggah.'
+                    : ''
+                }
+                onChange={setIdDoc}
+              />
+              <DocumentUploadField
+                id="booking-transfer-doc"
+                label={language === 'en' ? 'Upload Transfer Proof' : 'Upload Bukti Transfer'}
+                hint={language === 'en' ? 'PNG/JPG/WebP/PDF · max 5 MB' : 'PNG/JPG/WebP/PDF · maks. 5 MB'}
+                required
+                value={transferDoc}
+                error={
+                  errors.transferProof
+                    ? language === 'en'
+                      ? 'Transfer proof is required.'
+                      : 'Bukti transfer wajib diunggah.'
+                    : ''
+                }
+                onChange={setTransferDoc}
+              />
             </div>
 
             <div className="mt-3">

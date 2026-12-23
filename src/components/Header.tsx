@@ -11,6 +11,7 @@ interface HeaderProps {
   currentPage: AppPage;
   language: Language;
   currency: Currency;
+  authLabel?: string;
   onLanguageChange: (lang: Language) => void;
   onCurrencyChange: (cur: Currency) => void;
   onOpenBooking: () => void;
@@ -21,6 +22,7 @@ export function Header({
   currentPage,
   language,
   currency,
+  authLabel,
   onLanguageChange,
   onCurrencyChange,
   onOpenBooking,
@@ -35,7 +37,7 @@ export function Header({
     { page: 'trips', label: t.nav.trips },
     { page: 'homestays', label: t.nav.homestays },
     { page: 'diving', label: t.nav.diving },
-    { page: 'updates', label: isEn ? '2026 Guide' : 'Info 2026' },
+    { page: 'updates', label: 'Info & Tips' },
     { page: 'about', label: t.nav.about },
   ];
 
@@ -104,7 +106,7 @@ export function Header({
             }`}
           >
             <LogIn className="h-3 w-3" aria-hidden="true" />
-            <span>{t.nav.admin}</span>
+            <span>{authLabel || t.nav.admin}</span>
           </button>
 
           <button
@@ -172,7 +174,7 @@ export function Header({
               }`}
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              {t.nav.admin}
+              {authLabel || t.nav.admin}
             </button>
             <button
               type="button"

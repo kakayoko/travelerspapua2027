@@ -15,10 +15,12 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  AuthSession,
   CatalogData,
   Currency,
   ItemCategory,
   Language,
+  MitraPublic,
 } from './types';
 import { TRANSLATIONS } from './data/translations';
 import { SEED_ABOUT, SEED_CATALOG, SEED_UPDATES, SEED_YOUTUBE } from './data/seedData';
@@ -39,6 +41,7 @@ import {
 import { PromoPopupModal } from './components/PromoPopupModal';
 import { BookingModal } from './components/BookingModal';
 import { AdminPanel } from './components/AdminPanel';
+import { MitraPanel } from './components/MitraPanel';
 import { Footer } from './components/Footer';
 import {
   RajaAmpatHighlights,
@@ -72,8 +75,26 @@ export default function App() {
     applyPromo?: boolean;
   }>({ open: false, category: 'trip' });
 
-  // In-memory Bearer session token for Admin (never persisted in localStorage)
-  const [adminToken, setAdminToken] = useState<string | null>(null);
+  // In-memory Bearer session for Admin or Mitra (never persisted in localStorage)
+  const [authSession, setAuthSession] = useState<AuthSession | null>(null);
+
+  const handleAdminTokenChange = useCallback((nextToken: string | null) => {
+    setAuthSession(nextToken ? { token: nextToken, role: 'admin' } : null);
+  }, []);
+
+  const handleMitraLogin = useCallback((token: string, mitra: MitraPublic) => {
+    setAuthSession({ token, role: 'mitra', mitra });
+  }, []);
+
+  const handleMitraLogout = useCallback(async () => {
+    if (authSession?.token) {
+      await fetch('/api/mitra/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authSession.token}` },
+      }).catch(() => {});
+    }
+    setAuthSession(null);
+  }, [authSession]);
 
   const t = TRANSLATIONS[language];
 
@@ -105,8 +126,11 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Scroll to top cleanly whenever switching pages
+  // Scroll to top cleanly and close transient modals whenever switching pages
   useEffect(() => {
+    setDetailSelection(null);
+    setBookingState((prev) => (prev.open ? { ...prev, open: false } : prev));
+    setPromoOpen(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [page]);
 
@@ -236,6 +260,13 @@ export default function App() {
         currentPage={page}
         language={language}
         currency={currency}
+        authLabel={
+          authSession?.role === 'admin'
+            ? 'Admin'
+            : authSession?.role === 'mitra'
+              ? 'Mitra'
+              : undefined
+        }
         onLanguageChange={setLanguage}
         onCurrencyChange={setCurrency}
         onOpenBooking={() => openBooking('trip')}
@@ -244,14 +275,25 @@ export default function App() {
 
       {page === 'admin' ? (
         <div className="flex-1">
-          <AdminPanel
-            catalog={catalog}
-            language={language}
-            token={adminToken}
-            onTokenChange={setAdminToken}
-            onCatalogUpdated={setCatalog}
-            onBackToSite={() => navigatePage('home')}
-          />
+          {authSession?.role === 'mitra' && authSession.mitra ? (
+            <MitraPanel
+              catalog={catalog}
+              token={authSession.token}
+              mitra={authSession.mitra}
+              onLogout={handleMitraLogout}
+              onBackToSite={() => navigatePage('home')}
+            />
+          ) : (
+            <AdminPanel
+              catalog={catalog}
+              language={language}
+              token={authSession?.role === 'admin' ? authSession.token : null}
+              onTokenChange={handleAdminTokenChange}
+              onMitraLogin={handleMitraLogin}
+              onCatalogUpdated={setCatalog}
+              onBackToSite={() => navigatePage('home')}
+            />
+          )}
         </div>
       ) : (
         <main className="flex-1">
@@ -792,7 +834,7 @@ export default function App() {
       />
 
       <PromoPopupModal
-        open={promoOpen}
+        open={promoOpen && page === 'home'}
         promo={catalog.promo}
         language={language}
         onClose={() => {

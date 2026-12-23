@@ -1,4 +1,4 @@
-import type { Currency, ItemCategory, Language } from '../types';
+import type { Booking, Currency, ItemCategory, Language } from '../types';
 
 export const IDR_PER_USD = 15800;
 export const IDR_PER_EUR = 17200;
@@ -11,6 +11,11 @@ export interface BookingValidationInput {
   guests: number;
   nights: number;
   category: ItemCategory;
+  nationality?: string;
+  requireNationality?: boolean;
+  hasIdDocument?: boolean;
+  hasTransferProof?: boolean;
+  requireDocuments?: boolean;
 }
 
 export interface BookingValidationResult {
@@ -38,6 +43,12 @@ export function calculateBookingTotal(params: {
   const totalIdr = Math.round(subtotal * (1 - safeDiscount / 100));
   const totalUsd = Math.round(totalIdr / IDR_PER_USD);
   return { totalIdr, totalUsd };
+}
+
+export function calculateCommission(feePerPaxIdr: number, guests: number): number {
+  const safeFee = Math.max(0, Math.round(Number.isFinite(feePerPaxIdr) ? feePerPaxIdr : 0));
+  const safeGuests = Math.max(0, Math.floor(Number.isFinite(guests) ? guests : 0));
+  return safeFee * safeGuests;
 }
 
 export function formatIdr(amount: number): string {
@@ -112,6 +123,10 @@ export function validateBookingInput(
     errors.phone = 'phone_invalid';
   }
 
+  if (input.requireNationality && (!input.nationality || input.nationality.trim().length < 2)) {
+    errors.nationality = 'nationality_required';
+  }
+
   if (!input.checkInDate || !/^\d{4}-\d{2}-\d{2}$/.test(input.checkInDate)) {
     errors.checkInDate = 'date_required';
   } else if (todayIso && input.checkInDate < todayIso) {
@@ -129,8 +144,94 @@ export function validateBookingInput(
     errors.nights = 'nights_invalid';
   }
 
+  if (input.requireDocuments) {
+    if (!input.hasIdDocument) {
+      errors.idDocument = 'id_document_required';
+    }
+    if (!input.hasTransferProof) {
+      errors.transferProof = 'transfer_proof_required';
+    }
+  }
+
   return {
     valid: Object.keys(errors).length === 0,
     errors,
   };
+}
+
+/**
+ * Neutralize spreadsheet formula injection and properly quote RFC-4180 CSV cells.
+ */
+export function csvCell(value: unknown): string {
+  const raw = String(value ?? '');
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+export function buildBookingsReportCsv(bookings: Booking[]): string {
+  const headers = [
+    'Kode Booking',
+    'Tanggal Input',
+    'Nama Tamu',
+    'Asal Negara',
+    'Nomor WA',
+    'Email',
+    'Kategori',
+    'Paket',
+    'Tanggal Berangkat',
+    'Jumlah Orang',
+    'Malam',
+    'DP / Pelunasan',
+    'Jumlah Dibayar (IDR)',
+    'Total Harga (IDR)',
+    'Dokumen KTP/Visa',
+    'Bukti Transfer',
+    'Mitra',
+    'Fee per Pax (IDR)',
+    'Total Komisi (IDR)',
+    'Status Komisi',
+    'Status Booking',
+    'Catatan',
+  ];
+
+  const rows = bookings.map((b) => {
+    const categoryLabel =
+      b.category === 'trip'
+        ? 'Paket Trip'
+        : b.category === 'homestay'
+          ? 'Akomodasi'
+          : 'Snorkeling & Diving';
+    const paymentLabel = b.paymentType === 'dp' ? 'DP' : b.paymentType === 'full' ? 'Pelunasan' : '-';
+    const feePerPax = b.feePerPaxIdr ?? 0;
+    const totalCommission =
+      b.commissionTotalIdr ?? (b.mitraId ? calculateCommission(feePerPax, b.guests) : 0);
+    return [
+      b.code,
+      b.createdAt.slice(0, 10),
+      b.guestName,
+      b.nationality || '-',
+      b.phone,
+      b.email,
+      categoryLabel,
+      b.itemTitle,
+      b.checkInDate,
+      b.guests,
+      b.nights,
+      paymentLabel,
+      b.paidAmountIdr ?? (b.paymentType === 'full' ? b.totalIdr : 0),
+      b.totalIdr,
+      b.idDocumentFile ? b.idDocumentName || 'Terunggah' : 'Belum ada',
+      b.transferProofFile ? b.transferProofName || 'Terunggah' : 'Belum ada',
+      b.mitraName || 'Langsung',
+      feePerPax,
+      totalCommission,
+      b.mitraId ? (b.commissionPaid ? 'Dibayar' : 'Belum dibayar') : '-',
+      b.status,
+      b.notes || '',
+    ]
+      .map(csvCell)
+      .join(',');
+  });
+
+  return '\uFEFF' + [headers.map(csvCell).join(','), ...rows].join('\r\n');
 }

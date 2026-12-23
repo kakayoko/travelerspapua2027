@@ -1,6 +1,7 @@
 import { type ChangeEvent, type FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Bell,
   CalendarCheck,
   CheckCircle2,
   Clock,
@@ -8,6 +9,7 @@ import {
   Edit2,
   Eye,
   EyeOff,
+  FileBarChart2,
   Home,
   ImagePlus,
   Info,
@@ -18,6 +20,7 @@ import {
   Megaphone,
   Plus,
   Trash2,
+  Users,
   Video,
   Waves,
   X,
@@ -25,12 +28,14 @@ import {
 import type {
   AboutSettings,
   AdminAuthStatus,
+  AdminNotification,
   Booking,
   BookingStatus,
   CatalogData,
   DivingPackage,
   Homestay,
   Language,
+  MitraPublic,
   PopupPromo,
   TripPackage,
   UpdateSection,
@@ -38,15 +43,23 @@ import type {
 } from '../types';
 import { SEED_ABOUT, SEED_UPDATES, SEED_YOUTUBE } from '../data/seedData';
 import { TRANSLATIONS } from '../data/translations';
-import { formatIdr, formatUsd } from '../utils/booking';
+import { calculateCommission, formatIdr, formatUsd } from '../utils/booking';
 import { ResilientImage } from './ResilientImage';
 import { AdminYouTubeTab } from './AdminYouTubeTab';
 import { AdminAboutTab, AdminUpdatesTab } from './AdminContentTabs';
+import { AdminMitraTab } from './AdminMitraTab';
+import { AdminNotificationsTab } from './AdminNotificationsTab';
+import { AdminReportsTab } from './AdminReportsTab';
+import { AdminBookingEditModal } from './AdminBookingEditModal';
+import { PrivateDocModal } from './PrivateDocModal';
 
 const LOGO_SRC = '/assets/aistudio/Gemini_Generated_Image_79swl79swl79swl7_971165cb.png';
 
 type AdminTab =
   | 'bookings'
+  | 'mitra'
+  | 'reports'
+  | 'notifications'
   | 'trips'
   | 'homestays'
   | 'diving'
@@ -67,6 +80,7 @@ interface AdminPanelProps {
   language: Language;
   token: string | null;
   onTokenChange: (token: string | null) => void;
+  onMitraLogin: (token: string, mitra: MitraPublic) => void;
   onCatalogUpdated: (catalog: CatalogData) => void;
   onBackToSite: () => void;
 }
@@ -88,10 +102,13 @@ export function AdminPanel({
   language,
   token,
   onTokenChange,
+  onMitraLogin,
   onCatalogUpdated,
   onBackToSite,
 }: AdminPanelProps) {
   const t = TRANSLATIONS[language];
+  const [loginRole, setLoginRole] = useState<'admin' | 'mitra'>('admin');
+  const [mitraIdentifier, setMitraIdentifier] = useState('');
   const [authStatus, setAuthStatus] = useState<AdminAuthStatus | null>(null);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -101,6 +118,17 @@ export function AdminPanel({
 
   const [tab, setTab] = useState<AdminTab>('bookings');
   const [bookings, setBookings] = useState<Booking[]>([]);
+  const [mitras, setMitras] = useState<MitraPublic[]>([]);
+  const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [bookingModalOpen, setBookingModalOpen] = useState(false);
+  const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [savingBooking, setSavingBooking] = useState(false);
+  const [bookingModalError, setBookingModalError] = useState('');
+  const [docPreview, setDocPreview] = useState<{
+    filename: string;
+    title: string;
+    originalName?: string;
+  } | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [uploading, setUploading] = useState(false);
 
@@ -164,23 +192,68 @@ export function AdminPanel({
   const fetchBookings = useCallback(
     async (activeToken: string) => {
       try {
-        const res = await fetch('/api/admin/bookings', {
-          headers: { Authorization: `Bearer ${activeToken}` },
-        });
-        if (res.status === 401) {
+        const [bkRes, mitraRes, notifRes] = await Promise.all([
+          fetch('/api/admin/bookings', {
+            headers: { Authorization: `Bearer ${activeToken}` },
+          }),
+          fetch('/api/admin/mitra', {
+            headers: { Authorization: `Bearer ${activeToken}` },
+          }),
+          fetch('/api/admin/notifications', {
+            headers: { Authorization: `Bearer ${activeToken}` },
+          }),
+        ]);
+        if (bkRes.status === 401 || mitraRes.status === 401) {
           onTokenChange(null);
           return;
         }
-        if (res.ok) {
-          const data = (await res.json()) as Booking[];
-          setBookings(data);
+        if (bkRes.ok) {
+          setBookings((await bkRes.json()) as Booking[]);
+        }
+        if (mitraRes.ok) {
+          setMitras((await mitraRes.json()) as MitraPublic[]);
+        }
+        if (notifRes.ok) {
+          setNotifications((await notifRes.json()) as AdminNotification[]);
         }
       } catch {
-        showToast('err', isId ? 'Gagal memuat daftar booking.' : 'Could not load bookings.');
+        showToast('err', isId ? 'Gagal memuat data dashboard.' : 'Could not load dashboard data.');
       }
     },
     [onTokenChange, isId]
   );
+
+  const handleSaveBookingAdmin = async (payload: Record<string, unknown>) => {
+    if (!token) return;
+    setSavingBooking(true);
+    setBookingModalError('');
+    try {
+      const isNew = !editingBooking;
+      const url = isNew ? '/api/admin/bookings' : `/api/admin/bookings/${editingBooking.id}`;
+      const res = await fetch(url, {
+        method: isNew ? 'POST' : 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      if (handleUnauthorized(res)) return;
+      const data = await readJsonSafe<{ error?: string }>(res);
+      if (!res.ok) {
+        setBookingModalError(data?.error || 'Gagal menyimpan booking.');
+        return;
+      }
+      setBookingModalOpen(false);
+      setEditingBooking(null);
+      await fetchBookings(token);
+      showToast('ok', isNew ? 'Booking baru ditambahkan.' : 'Booking berhasil diperbarui.');
+    } catch {
+      setBookingModalError('Gagal terhubung ke server.');
+    } finally {
+      setSavingBooking(false);
+    }
+  };
 
   useEffect(() => {
     fetchAuthStatus();
@@ -195,6 +268,35 @@ export function AdminPanel({
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError('');
+
+    if (loginRole === 'mitra') {
+      if (!mitraIdentifier.trim() || !password) {
+        setAuthError('Username/email dan kata sandi mitra wajib diisi.');
+        return;
+      }
+      setAuthLoading(true);
+      try {
+        const res = await fetch('/api/mitra/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: mitraIdentifier.trim(), password }),
+        });
+        const data = await readJsonSafe<{ token?: string; mitra?: MitraPublic; error?: string }>(res);
+        if (!res.ok || !data?.token || !data?.mitra) {
+          setAuthError(data?.error || 'Username/email atau kata sandi mitra salah.');
+          return;
+        }
+        setPassword('');
+        setMitraIdentifier('');
+        onMitraLogin(data.token, data.mitra);
+      } catch {
+        setAuthError('Terjadi gangguan jaringan saat masuk.');
+      } finally {
+        setAuthLoading(false);
+      }
+      return;
+    }
+
     if (!authStatus) return;
 
     if (authStatus.needsSetup) {
@@ -713,10 +815,77 @@ export function AdminPanel({
           </div>
 
           <p className="mt-3 text-xs leading-relaxed text-[#4a6572]">
-            {authStatus?.needsSetup ? t.admin.setupSubtitle : t.admin.loginSubtitle}
+            {loginRole === 'mitra'
+              ? isId
+                ? 'Masuk sebagai mitra untuk mendaftarkan tamu, upload dokumen, dan memantau komisi per pax.'
+                : 'Sign in as a partner to register guests, upload documents, and track commissions.'
+              : authStatus?.needsSetup
+                ? t.admin.setupSubtitle
+                : t.admin.loginSubtitle}
           </p>
 
-          <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3.5">
+          {/* Compact Role Switcher: Admin | Mitra */}
+          <div
+            className="mt-4 grid grid-cols-2 gap-1 rounded-lg bg-[#e6f1ef] p-1"
+            role="tablist"
+            aria-label="Jenis akun login"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={loginRole === 'admin'}
+              onClick={() => {
+                setLoginRole('admin');
+                setAuthError('');
+              }}
+              className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
+                loginRole === 'admin'
+                  ? 'bg-white text-[#062844] shadow-xs'
+                  : 'text-[#4a6572] hover:text-[#062844]'
+              }`}
+            >
+              Admin
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={loginRole === 'mitra'}
+              onClick={() => {
+                setLoginRole('mitra');
+                setAuthError('');
+              }}
+              className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
+                loginRole === 'mitra'
+                  ? 'bg-white text-[#062844] shadow-xs'
+                  : 'text-[#4a6572] hover:text-[#062844]'
+              }`}
+            >
+              Mitra
+            </button>
+          </div>
+
+          <form onSubmit={handleAuthSubmit} className="mt-4 space-y-3.5">
+            {loginRole === 'mitra' && (
+              <div>
+                <label
+                  htmlFor="mitra-username"
+                  className="block text-[11px] font-semibold text-[#062844]"
+                >
+                  {isId ? 'Username atau Email Mitra' : 'Partner Username or Email'}
+                </label>
+                <input
+                  id="mitra-username"
+                  type="text"
+                  required
+                  value={mitraIdentifier}
+                  onChange={(e) => setMitraIdentifier(e.target.value)}
+                  autoComplete="username"
+                  placeholder={isId ? 'contoh: mitra1' : 'e.g. partner1'}
+                  className="mt-1 w-full rounded-lg border border-[#c3d9d5] bg-[#f9fcfb] px-3 py-2 text-sm text-[#173142] transition-colors placeholder:text-[#86a1ab] focus:border-[#0a7e8c] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0a7e8c]/20"
+                />
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="admin-password"
@@ -731,7 +900,11 @@ export function AdminPanel({
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  autoComplete={authStatus?.needsSetup ? 'new-password' : 'current-password'}
+                  autoComplete={
+                    loginRole === 'admin' && authStatus?.needsSetup
+                      ? 'new-password'
+                      : 'current-password'
+                  }
                   placeholder={isId ? 'Masukkan kata sandi' : 'Enter password'}
                   className="w-full rounded-lg border border-[#c3d9d5] bg-[#f9fcfb] py-2 pl-3 pr-9 text-sm text-[#173142] transition-colors placeholder:text-[#86a1ab] focus:border-[#0a7e8c] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0a7e8c]/20"
                 />
@@ -758,7 +931,7 @@ export function AdminPanel({
               </div>
             </div>
 
-            {authStatus?.needsSetup && (
+            {loginRole === 'admin' && authStatus?.needsSetup && (
               <div>
                 <label
                   htmlFor="admin-confirm-password"
@@ -778,11 +951,11 @@ export function AdminPanel({
               </div>
             )}
 
-            {authStatus?.envManaged && (
+            {loginRole === 'admin' && authStatus?.envManaged && (
               <p className="rounded-lg border border-[#d4e5e2] bg-[#f2f9fa] px-3 py-2 text-[11px] leading-relaxed text-[#365160]">
                 {isId
-                  ? 'Kata sandi dikelola melalui Secret server (ADMIN_PASSWORD).'
-                  : 'Password is managed by server secret (ADMIN_PASSWORD).'}
+                  ? 'Kata sandi admin dikelola melalui Secret server (ADMIN_PASSWORD).'
+                  : 'Admin password is managed by server secret (ADMIN_PASSWORD).'}
               </p>
             )}
 
@@ -804,7 +977,7 @@ export function AdminPanel({
 
               <button
                 type="submit"
-                disabled={authLoading || !authStatus}
+                disabled={authLoading || (loginRole === 'admin' && !authStatus)}
                 className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#062844] to-[#0a7e8c] px-4 text-xs font-semibold text-white shadow-sm transition-all hover:opacity-95 disabled:opacity-60"
               >
                 <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
@@ -812,7 +985,7 @@ export function AdminPanel({
                   ? isId
                     ? 'Memproses...'
                     : 'Signing in...'
-                  : authStatus?.needsSetup
+                  : loginRole === 'admin' && authStatus?.needsSetup
                     ? t.admin.setupButton
                     : t.admin.loginButton}
               </button>
@@ -949,6 +1122,9 @@ export function AdminPanel({
         {(
           [
             { key: 'bookings', label: t.admin.tabBookings, Icon: CalendarCheck },
+            { key: 'mitra', label: `Mitra (${mitras.length})`, Icon: Users },
+            { key: 'reports', label: isId ? 'Laporan' : 'Reports', Icon: FileBarChart2 },
+            { key: 'notifications', label: isId ? 'Notifikasi' : 'Alerts', Icon: Bell },
             { key: 'trips', label: t.admin.tabTrips, Icon: Compass },
             { key: 'homestays', label: t.admin.tabHomestays, Icon: Home },
             { key: 'diving', label: t.admin.tabDiving, Icon: Waves },
@@ -981,98 +1157,227 @@ export function AdminPanel({
 
       {/* Bookings Table */}
       {tab === 'bookings' && (
-        <section className="mt-4 overflow-hidden rounded-2xl border border-[#d4e5e2] bg-white shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[740px] text-left text-xs">
-              <thead className="border-b border-[#d4e5e2] bg-[#f4f9f8] text-[11px] font-semibold uppercase tracking-wide text-[#4a6572]">
-                <tr>
-                  <th className="px-4 py-3">{isId ? 'Kode' : 'Code'}</th>
-                  <th className="px-4 py-3">{isId ? 'Tamu' : 'Guest'}</th>
-                  <th className="px-4 py-3">{isId ? 'Paket' : 'Package'}</th>
-                  <th className="px-4 py-3">{isId ? 'Tanggal' : 'Date'}</th>
-                  <th className="px-4 py-3">Total</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">{isId ? 'Aksi' : 'Action'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#ebf2f0]">
-                {bookings.length === 0 ? (
+        <section className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-semibold text-[#062844]">
+              {isId ? 'Data Peserta Booking' : 'Guest Bookings'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                setBookingModalError('');
+                setEditingBooking(null);
+                setBookingModalOpen(true);
+              }}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#14845b] px-3 text-xs font-semibold text-white hover:bg-[#0f6b49]"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              {isId ? 'Tambah Booking' : 'Add Booking'}
+            </button>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-[#d4e5e2] bg-white shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[980px] text-left text-xs">
+                <thead className="border-b border-[#d4e5e2] bg-[#f4f9f8] text-[10px] font-semibold uppercase tracking-wide text-[#4a6572]">
                   <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-[#4a6572]">
-                      {t.common.emptyState}
-                    </td>
+                    <th className="px-3.5 py-2.5">{isId ? 'Kode & Tamu' : 'Code & Guest'}</th>
+                    <th className="px-3.5 py-2.5">{isId ? 'Asal & WA' : 'Origin & WA'}</th>
+                    <th className="px-3.5 py-2.5">{isId ? 'Paket & Pax' : 'Package & Pax'}</th>
+                    <th className="px-3.5 py-2.5">{isId ? 'Pembayaran' : 'Payment'}</th>
+                    <th className="px-3.5 py-2.5">{isId ? 'Dokumen' : 'Docs'}</th>
+                    <th className="px-3.5 py-2.5">{isId ? 'Mitra & Fee/Pax' : 'Partner & Fee'}</th>
+                    <th className="px-3.5 py-2.5">Status</th>
+                    <th className="px-3.5 py-2.5 text-right">{isId ? 'Aksi' : 'Action'}</th>
                   </tr>
-                ) : (
-                  bookings.map((bk) => {
-                    const statusClass =
-                      bk.status === 'confirmed'
-                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                        : bk.status === 'cancelled'
-                          ? 'border-rose-200 bg-rose-50 text-rose-800'
-                          : 'border-amber-200 bg-amber-50 text-amber-800';
-                    return (
-                      <tr key={bk.id} className="transition-colors hover:bg-[#f7fbfa]">
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] font-semibold text-[#062844] tabular-nums">
-                          {bk.code}
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-[#062844]">{bk.guestName}</p>
-                          <p className="text-[11px] text-[#4a6572]">
-                            {bk.email} · {bk.phone}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3">
-                          <p className="font-medium text-[#173142]">{bk.itemTitle}</p>
-                          <p className="text-[11px] text-[#4a6572]">
-                            {bk.category} · {bk.guests} {isId ? 'tamu' : 'guests'}
-                            {bk.category === 'homestay'
-                              ? ` · ${bk.nights} ${isId ? 'malam' : 'nights'}`
-                              : ''}
-                          </p>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] text-[#173142] tabular-nums">
-                          {bk.checkInDate}
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <p className="font-mono text-[11px] font-semibold text-[#062844] tabular-nums">
-                            {formatIdr(bk.totalIdr)}
-                          </p>
-                          <p className="font-mono text-[10px] text-[#4a6572] tabular-nums">
-                            {formatUsd(bk.totalIdr)}
-                          </p>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <select
-                            aria-label={`Status for booking ${bk.code}`}
-                            value={bk.status}
-                            onChange={(e) =>
-                              handleUpdateBookingStatus(bk.id, e.target.value as BookingStatus)
-                            }
-                            className={`rounded-md border px-2 py-1 text-[11px] font-semibold focus:outline-none ${statusClass}`}
-                          >
-                            <option value="pending">{isId ? 'Menunggu' : 'Pending'}</option>
-                            <option value="confirmed">{isId ? 'Dikonfirmasi' : 'Confirmed'}</option>
-                            <option value="cancelled">{isId ? 'Dibatalkan' : 'Cancelled'}</option>
-                          </select>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteBooking(bk.id)}
-                            aria-label={`Delete booking ${bk.code}`}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#4a6572] transition-colors hover:bg-red-50 hover:text-red-700"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-[#ebf2f0]">
+                  {bookings.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-10 text-center text-[#4a6572]">
+                        {t.common.emptyState}
+                      </td>
+                    </tr>
+                  ) : (
+                    bookings.map((bk) => {
+                      const statusClass =
+                        bk.status === 'confirmed'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : bk.status === 'cancelled'
+                            ? 'border-rose-200 bg-rose-50 text-rose-800'
+                            : 'border-amber-200 bg-amber-50 text-amber-800';
+                      const commTotal = bk.mitraId
+                        ? bk.commissionTotalIdr ?? calculateCommission(bk.feePerPaxIdr ?? 0, bk.guests)
+                        : 0;
+                      return (
+                        <tr key={bk.id} className="transition-colors hover:bg-[#f7fbfa]">
+                          <td className="px-3.5 py-2.5">
+                            <p className="font-semibold text-[#062844]">{bk.guestName}</p>
+                            <p className="font-mono text-[10px] text-[#6b8792] tabular-nums">
+                              {bk.code} · {bk.checkInDate}
+                            </p>
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <p className="text-[#173142]">{bk.nationality || '-'}</p>
+                            <p className="font-mono text-[10px] text-[#4a6572] tabular-nums">
+                              {bk.phone}
+                            </p>
+                          </td>
+                          <td className="px-3.5 py-2.5">
+                            <p className="font-medium text-[#173142]">{bk.itemTitle}</p>
+                            <p className="text-[10px] text-[#0a7e8c]">
+                              {bk.guests} pax · {formatIdr(bk.totalIdr)} ({formatUsd(bk.totalIdr)})
+                            </p>
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5">
+                            <span
+                              className={`inline-block rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                bk.paymentType === 'dp'
+                                  ? 'border-amber-200 bg-amber-50 text-amber-800'
+                                  : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              }`}
+                            >
+                              {bk.paymentType === 'dp' ? 'DP' : 'Pelunasan'}
+                            </span>
+                            <p className="mt-0.5 font-mono text-[10px] text-[#4a6572] tabular-nums">
+                              {formatIdr(bk.paidAmountIdr ?? bk.totalIdr)}
+                            </p>
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5">
+                            <div className="flex items-center gap-1">
+                              {bk.idDocumentFile ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDocPreview({
+                                      filename: bk.idDocumentFile!,
+                                      title: `KTP/Visa · ${bk.guestName}`,
+                                      originalName: bk.idDocumentName,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-0.5 rounded border border-[#c3d9d5] bg-[#f4f9f8] px-1.5 py-0.5 text-[10px] font-semibold text-[#062844] hover:bg-[#e3f1ef]"
+                                >
+                                  <Eye className="h-3 w-3" aria-hidden="true" />
+                                  KTP
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-[#86a1ab]">-</span>
+                              )}
+                              {bk.transferProofFile ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setDocPreview({
+                                      filename: bk.transferProofFile!,
+                                      title: `Bukti Transfer · ${bk.guestName}`,
+                                      originalName: bk.transferProofName,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-0.5 rounded border border-[#b7ded4] bg-[#edf7f4] px-1.5 py-0.5 text-[10px] font-semibold text-[#0f6b49] hover:bg-[#dcf0ea]"
+                                >
+                                  <Eye className="h-3 w-3" aria-hidden="true" />
+                                  Bukti
+                                </button>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5">
+                            {bk.mitraId ? (
+                              <>
+                                <p className="font-semibold text-[#062844]">
+                                  {bk.mitraName || 'Mitra'}
+                                </p>
+                                <p className="font-mono text-[10px] text-[#14845b] tabular-nums">
+                                  {formatIdr(bk.feePerPaxIdr ?? 0)}/pax · {formatIdr(commTotal)}
+                                </p>
+                              </>
+                            ) : (
+                              <span className="text-[10px] text-[#6b8792]">Langsung</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5">
+                            <select
+                              aria-label={`Status for booking ${bk.code}`}
+                              value={bk.status}
+                              onChange={(e) =>
+                                handleUpdateBookingStatus(bk.id, e.target.value as BookingStatus)
+                              }
+                              className={`rounded-md border px-2 py-1 text-[10px] font-semibold focus:outline-none ${statusClass}`}
+                            >
+                              <option value="pending">{isId ? 'Menunggu' : 'Pending'}</option>
+                              <option value="confirmed">{isId ? 'Dikonfirmasi' : 'Confirmed'}</option>
+                              <option value="cancelled">{isId ? 'Dibatalkan' : 'Cancelled'}</option>
+                            </select>
+                          </td>
+                          <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBookingModalError('');
+                                  setEditingBooking(bk);
+                                  setBookingModalOpen(true);
+                                }}
+                                aria-label={`Edit booking ${bk.code}`}
+                                className="inline-flex h-7 items-center gap-1 rounded-md border border-[#c3d9d5] px-2 text-[10px] font-semibold text-[#062844] hover:bg-[#edf5f4]"
+                              >
+                                <Edit2 className="h-3 w-3" aria-hidden="true" />
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteBooking(bk.id)}
+                                aria-label={`Delete booking ${bk.code}`}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-red-200 text-red-700 transition-colors hover:bg-red-50"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
+      )}
+
+      {/* Mitra Users CRUD Manager */}
+      {tab === 'mitra' && token && (
+        <AdminMitraTab
+          mitras={mitras}
+          bookings={bookings}
+          token={token}
+          onRefresh={() => fetchBookings(token)}
+          onToast={showToast}
+          onUnauthorized={() => onTokenChange(null)}
+        />
+      )}
+
+      {/* Guest Booking Report */}
+      {tab === 'reports' && (
+        <AdminReportsTab
+          bookings={bookings}
+          mitras={mitras}
+          onPreviewDoc={(filename, title, originalName) =>
+            setDocPreview({ filename, title, originalName })
+          }
+        />
+      )}
+
+      {/* Admin Notifications to Mitra */}
+      {tab === 'notifications' && token && (
+        <AdminNotificationsTab
+          notifications={notifications}
+          mitras={mitras}
+          token={token}
+          onRefresh={() => fetchBookings(token)}
+          onToast={showToast}
+          onUnauthorized={() => onTokenChange(null)}
+        />
       )}
 
       {/* Trips Manager */}
@@ -2410,6 +2715,32 @@ export function AdminPanel({
             </div>
           </form>
         </div>
+      )}
+
+      <AdminBookingEditModal
+        open={bookingModalOpen}
+        mode="admin"
+        booking={editingBooking}
+        catalog={catalog}
+        mitras={mitras}
+        saving={savingBooking}
+        error={bookingModalError}
+        onClose={() => {
+          setBookingModalOpen(false);
+          setEditingBooking(null);
+        }}
+        onSave={handleSaveBookingAdmin}
+      />
+
+      {token && (
+        <PrivateDocModal
+          open={Boolean(docPreview)}
+          filename={docPreview?.filename ?? null}
+          title={docPreview?.title ?? ''}
+          originalName={docPreview?.originalName}
+          token={token}
+          onClose={() => setDocPreview(null)}
+        />
       )}
     </main>
   );

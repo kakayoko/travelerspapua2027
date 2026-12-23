@@ -31,7 +31,7 @@ export function Footer({
           <button
             type="button"
             onClick={() => onNavigatePage('home')}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left md:flex-initial"
+            className="flex shrink-0 items-center gap-2.5 text-left"
           >
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white p-0.5">
               <img
@@ -105,7 +105,7 @@ export function Footer({
               onClick={() => onNavigatePage('updates')}
               className="transition-colors hover:text-white whitespace-nowrap"
             >
-              {isEn ? '2026 Guide' : 'Info 2026'}
+              Info &amp; Tips
             </button>
             <button
               type="button"

@@ -69,21 +69,21 @@ export function HeroSection({
               {t.hero.subtitle}
             </p>
 
-            <div className="mt-5 flex flex-col gap-2 min-[380px]:flex-row min-[380px]:flex-wrap min-[380px]:items-center sm:mt-6 sm:gap-3">
+            <div className="mt-4 flex flex-wrap items-center gap-2 sm:mt-5 sm:gap-2.5">
               <button
                 type="button"
                 onClick={onOpenBooking}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#14845b] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#1c9c6d] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white min-[380px]:w-auto sm:px-5 sm:text-sm"
+                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[#14845b] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#1c9c6d] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:h-9 sm:px-3.5 sm:text-xs"
               >
                 {t.hero.primaryCta}
-                <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
 
               {promo.enabled && (
                 <button
                   type="button"
                   onClick={onOpenPromo}
-                  className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-white/35 bg-white/12 px-4 text-xs font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/22 whitespace-nowrap shrink-0 min-[380px]:w-auto sm:text-sm"
+                  className="inline-flex h-8 items-center justify-center gap-1 rounded-lg border border-white/35 bg-white/12 px-3 text-[11px] font-medium text-white backdrop-blur-sm transition-colors hover:bg-white/22 whitespace-nowrap shrink-0 sm:h-9 sm:px-3.5 sm:text-xs"
                 >
                   {t.hero.promoCta}
                   {promo.discountPercent > 0 ? ` · -${promo.discountPercent}%` : ''}

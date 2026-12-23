@@ -116,6 +116,9 @@ export interface AboutSettings {
   pillars: AboutPillar[];
 }
 
+export type PaymentType = 'dp' | 'full';
+export type AuthRole = 'admin' | 'mitra';
+
 export interface Booking {
   id: string;
   code: string;
@@ -135,6 +138,51 @@ export interface Booking {
   status: BookingStatus;
   language: Language;
   createdAt: string;
+  updatedAt?: string;
+  paymentType?: PaymentType;
+  paidAmountIdr?: number;
+  idDocumentFile?: string;
+  idDocumentName?: string;
+  idDocumentMime?: string;
+  transferProofFile?: string;
+  transferProofName?: string;
+  transferProofMime?: string;
+  mitraId?: string;
+  mitraName?: string;
+  feePerPaxIdr?: number;
+  commissionTotalIdr?: number;
+  commissionPaid?: boolean;
+}
+
+export interface MitraPublic {
+  id: string;
+  name: string;
+  username: string;
+  email: string;
+  phone: string;
+  agencyName: string;
+  feePerPaxIdr: number;
+  active: boolean;
+  notes: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface AdminNotification {
+  id: string;
+  title: string;
+  message: string;
+  targetMitraId: string; // 'all' or specific mitra id
+  targetMitraName?: string;
+  priority: 'info' | 'important' | 'promo';
+  readByMitraIds: string[];
+  createdAt: string;
+}
+
+export interface AuthSession {
+  token: string;
+  role: AuthRole;
+  mitra?: MitraPublic;
 }
 
 export interface CatalogData {

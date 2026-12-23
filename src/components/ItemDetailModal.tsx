@@ -66,18 +66,18 @@ export function ItemDetailModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#041b30]/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#041b30]/70 p-3 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="detail-modal-title"
       onClick={onClose}
     >
       <div
-        className="relative flex max-h-[86vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl"
+        className="relative flex max-h-[82vh] w-full max-w-[360px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl sm:max-w-lg"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Compact Visual Header */}
-        <div className="relative h-36 w-full shrink-0 sm:h-44">
+        <div className="relative h-32 w-full shrink-0 sm:h-40">
           {isTrip && selection.item.routeStyle !== 'photo' ? (
             <ArchipelagoRouteSvg variant={selection.item.routeStyle} />
           ) : (

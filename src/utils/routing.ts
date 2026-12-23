@@ -29,6 +29,7 @@ const HASH_TO_PAGE: Record<string, AppPage> = {
   '#tentang': 'about',
   '#admin': 'admin',
   '#login': 'admin',
+  '#mitra': 'admin',
 };
 
 export function parsePageFromHash(hash: string): AppPage {

@@ -38,17 +38,17 @@ export function PromoPopupModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#041b30]/70 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#041b30]/70 p-3 backdrop-blur-sm sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="promo-popup-title"
       onClick={onClose}
     >
       <div
-        className="relative grid w-full max-w-md overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:max-w-lg sm:grid-cols-5 sm:rounded-2xl"
+        className="relative grid max-h-[86vh] w-full max-w-[310px] overflow-y-auto rounded-2xl bg-white shadow-2xl sm:max-w-[490px] sm:grid-cols-5 sm:overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="relative h-36 sm:col-span-2 sm:h-full">
+        <div className="relative h-28 w-full sm:col-span-2 sm:h-full">
           <ResilientImage
             src={promo.imageUrl}
             alt={title}
@@ -56,45 +56,45 @@ export function PromoPopupModal({
             fallbackLabel={title}
           />
           <div
-            className="absolute inset-0 bg-gradient-to-t from-[#041b30]/60 via-transparent to-transparent sm:bg-gradient-to-r sm:from-transparent sm:to-[#041b30]/15"
+            className="absolute inset-0 bg-gradient-to-t from-[#041b30]/55 via-transparent to-transparent sm:bg-gradient-to-r sm:from-transparent sm:to-[#041b30]/15"
             aria-hidden="true"
           />
         </div>
 
-        <div className="relative flex flex-col justify-between p-4 sm:col-span-3 sm:p-5">
+        <div className="relative flex min-w-0 flex-col justify-between p-3.5 sm:col-span-3 sm:p-4">
           <button
             type="button"
             onClick={onClose}
             aria-label={t.modal.close}
-            className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-full text-[#4a6572] transition-colors hover:bg-[#edf5f4] hover:text-[#062844]"
+            className="absolute right-2.5 top-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-[#4a6572] transition-colors hover:bg-[#edf5f4] hover:text-[#062844]"
           >
-            <X className="h-4 w-4" />
+            <X className="h-3.5 w-3.5" />
           </button>
 
           <div className="pr-7">
-            <p className="text-[11px] font-medium text-[#0a7e8c]">
+            <p className="text-[10px] font-medium text-[#0a7e8c]">
               {t.modal.promoLabel}
               {promo.discountPercent > 0 ? ` · ${t.modal.discountOff} ${promo.discountPercent}%` : ''}
             </p>
             <h2
               id="promo-popup-title"
-              className="mt-1 font-display text-lg font-semibold leading-snug text-[#062844] sm:text-xl"
+              className="mt-1 font-display text-base font-semibold leading-snug text-[#062844] sm:text-lg"
             >
               {title}
             </h2>
-            <p className="mt-2 text-xs leading-relaxed text-[#4a6572]">{subtitle}</p>
-            <p className="mt-2.5 font-mono text-[11px] text-[#4a6572] tabular-nums">
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#4a6572] sm:text-xs">{subtitle}</p>
+            <p className="mt-2 font-mono text-[10px] text-[#4a6572] tabular-nums">
               {t.modal.validUntil}: {promo.validUntil}
             </p>
           </div>
 
-          <div className="mt-4 flex items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2 sm:flex-nowrap">
             <ShareButton
               title={title}
               text={`${subtitle} (${promo.discountPercent}% off · ${t.modal.validUntil} ${promo.validUntil})`}
               language={language}
               variant="outline"
-              className="py-2"
+              className="shrink-0 px-2.5 py-1.5 text-[11px]"
             />
             <button
               type="button"
@@ -102,10 +102,10 @@ export function PromoPopupModal({
                 onClose();
                 onClaim(promo.tripId);
               }}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#14845b] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0f6b49] whitespace-nowrap"
+              className="inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-[#14845b] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#0f6b49] whitespace-nowrap"
             >
-              {cta}
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="truncate">{cta}</span>
+              <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             </button>
           </div>
         </div>

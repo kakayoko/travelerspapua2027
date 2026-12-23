@@ -7,5 +7,6 @@ coverage/
 .env*
 !.env.example
 data/store.json
+data/private_uploads/*
 public/uploads/*
 

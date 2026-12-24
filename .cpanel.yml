@@ -1,0 +1,11 @@
+---
+# Otomatisasi deploy saat Anda menekan "Update from Remote" -> "Deploy HEAD Commit"
+# di menu cPanel -> Git Version Control (Flaz Cloud Hosting).
+# Catatan: File data/store.json, data/private_uploads/, dan public/uploads/ tidak pernah ditimpa.
+deployment:
+  tasks:
+    - export APP_DIR="$PWD"
+    - export APP_NAME="$(basename "$APP_DIR")"
+    - /bin/mkdir -p "$APP_DIR/data/private_uploads" "$APP_DIR/public/uploads" "$APP_DIR/tmp"
+    - /bin/chmod 755 "$APP_DIR/data" "$APP_DIR/data/private_uploads" "$APP_DIR/public/uploads" "$APP_DIR/tmp"
+    - bash -lc 'VENV=$(ls -d "$HOME"/nodevenv/"$APP_NAME"/*/bin/activate 2>/dev/null | sort -V | tail -n 1); if [ -n "$VENV" ]; then source "$VENV"; fi; cd "$APP_DIR" && (if [ -f package-lock.json ]; then npm ci --include=dev; else npm install --include=dev; fi) && NODE_OPTIONS="--max-old-space-size=1024" npm run build && touch "$APP_DIR/tmp/restart.txt"'

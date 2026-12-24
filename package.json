@@ -3,10 +3,17 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.mjs",
+    "build:cpanel": "npm run lint && npm run build",
     "start": "node dist/server.mjs",
+    "start:cpanel": "node app.cjs",
+    "test": "tsx --test src/utils/booking.test.ts src/utils/youtube.test.ts src/utils/routing.test.ts",
+    "git:save": "bash scripts/autosave-github.sh",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
